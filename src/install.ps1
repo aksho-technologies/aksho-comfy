@@ -35,7 +35,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Script:InstallerVersion = '1.2.0'
+$Script:InstallerVersion = '1.2.1'
 $Script:BaseUrl = $BaseUrl.TrimEnd('/')
 $Script:ManifestUrl = "$Script:BaseUrl/manifest.json"
 $Script:ComfyPort = 8188
@@ -478,14 +478,15 @@ function Show-FeaturePickerConsole($manifest, [string]$root, $selectedIds, [bool
 }
 
 function Show-FeaturePicker($manifest, [string]$root, $selectedIds, [bool]$allowFolder, [bool]$startOnLite) {
-    # While nothing is chosen yet, the intended model, All in One Lite, starts
-    # ticked with its model support (CEO 2026-11-05 and 2026-11-07), so Enter or OK
+    # While nothing is chosen yet, the intended model, All in One Lite v2, starts
+    # ticked with its model support (CEO 2026-11-05 and 2026-11-07; v2 since
+    # 2026-11-27), so Enter or OK
     # lands on it. It is never forced: every other pick, None included, stays one
     # click away, and an install that already chose keeps its own picks.
     if ($startOnLite) {
-        $lite = $manifest.packs | Where-Object { $_.id -eq 'base-aio-lite' -and @($_.components).Count } | Select-Object -First 1
+        $lite = $manifest.packs | Where-Object { $_.id -eq 'moss-image-lite-v2' -and @($_.components).Count } | Select-Object -First 1
         $hasBase = @($manifest.packs | Where-Object { $_.tier -eq 'base' -and (@($selectedIds) -contains $_.id) }).Count
-        if ($lite -and -not $hasBase) { $selectedIds = @(@($selectedIds) + 'base-aio-lite' + @($lite.worksWith | Select-Object -First 1)) }
+        if ($lite -and -not $hasBase) { $selectedIds = @(@($selectedIds) + 'moss-image-lite-v2' + @($lite.worksWith | Select-Object -First 1)) }
     }
     try {
         return Show-FeaturePickerGui $manifest $root $selectedIds $allowFolder
