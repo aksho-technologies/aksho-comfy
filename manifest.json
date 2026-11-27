@@ -1,6 +1,6 @@
 {
   "bundleVersion": "2026.11.27-2",
-  "installerVersion": "1.2.0",
+  "installerVersion": "1.2.1",
   "installerUrl": "https://dl.akshoai.com/installer/install.ps1",
   "minDiskSpaceGB": 15,
   "basePipPackages": [
