@@ -1,5 +1,5 @@
 {
-  "bundleVersion": "2026.11.24-1",
+  "bundleVersion": "2026.11.27-2",
   "installerVersion": "1.2.0",
   "installerUrl": "https://dl.akshoai.com/installer/install.ps1",
   "minDiskSpaceGB": 15,
@@ -14,7 +14,7 @@
     {
       "id": "core",
       "label": "Core",
-      "description": "ComfyUI and the Aksho pieces every picture runs on.",
+      "description": "ComfyUI and the Aksho pieces every picture runs on. Fingering LoRA by hamstornado, Civitai.",
       "required": true,
       "tier": "core",
       "components": [
@@ -24,13 +24,31 @@
         "ext-aksho-repaint",
         "model-wd-vit-tagger-v3",
         "model-wd-vit-tagger-v3-tags",
+        "model-adetailer-face-furry",
+        "ext-impact-pack",
+        "ext-impact-subpack",
+        "model-adetailer-face",
+        "model-adetailer-hand",
+        "model-lora-moss-fingering",
         "aksho-relay-agent"
+      ]
+    },
+    {
+      "id": "moss-image-lite-v2",
+      "label": "All in One Lite v2",
+      "description": "MOSS Image Lite v2: the Lite model with Turbo built in, tuned for richer rooms and hands. Runs on 8 GB cards and Cloud GPU rigs. PornMaster Moss by iamddtla, Civitai.",
+      "tier": "base",
+      "worksWith": [
+        "moss-lite"
+      ],
+      "components": [
+        "model-moss-image-lite-v2"
       ]
     },
     {
       "id": "base-aio-lite",
       "label": "All in One Lite",
-      "description": "The intended model to use: MOSS Image, one model for any style, realistic, anime or painterly, with Turbo built in. Runs on 8 GB cards and Cloud GPU rigs.",
+      "description": "The first All in One Lite: MOSS Image, one model for any style, realistic, anime or painterly, with Turbo built in. Runs on 8 GB cards and Cloud GPU rigs.",
       "tier": "base",
       "worksWith": [
         "moss-lite"
@@ -38,19 +56,6 @@
       "components": [
         "model-moss-image-sft-int8",
         "model-lora-moss-turbo"
-      ]
-    },
-    {
-      "id": "moss-image-lite-v2",
-      "label": "All in One Lite v2",
-      "description": "MOSS Image Lite v2: the same 8 GB-sized model with Turbo built in, tuned for richer rooms and hands, plus the fingering LoRA that stays dormant until a scene needs it. Runs on 8 GB cards and Cloud GPU rigs. PornMaster Moss by iamddtla, Civitai. Fingering LoRA by hamstornado, Civitai.",
-      "tier": "base",
-      "worksWith": [
-        "moss-lite"
-      ],
-      "components": [
-        "model-moss-image-lite-v2",
-        "model-lora-moss-fingering"
       ]
     },
     {
@@ -179,8 +184,8 @@
     {
       "id": "poser",
       "label": "3D Poser",
-      "description": "Pose a 3D figure and generate from it: MOSS follows the skeleton, Illustrious the skeleton or its depth map.",
-      "tier": "recommended",
+      "description": "Pose a 3D figure and generate from it. Illustrious follows the skeleton or its depth map; posing for MOSS is not available yet.",
+      "tier": "optional",
       "components": [
         "model-lora-moss-pose",
         "model-controlnet-openpose",
@@ -271,6 +276,16 @@
       "sha256": "298633d94d0031d2081c0893f29c82eab7f0df00b08483ba8f29d1e979441217",
       "sizeBytes": 308468,
       "sourceVersion": "7f6b584d0bd3f55c4531f14ba3d4761b2bccdc0f"
+    },
+    {
+      "id": "model-adetailer-face-furry",
+      "kind": "file",
+      "url": "https://dl.akshoai.com/models/FacesV1.pt",
+      "targetPath": "ComfyUI/models/ultralytics/bbox/FacesV1.pt",
+      "sha256": "e56c5e144b92e41057beb2311eb6a79690b79d32853043c157effeadbe1b832e",
+      "sizeBytes": 52044289,
+      "inWorkerImage": true,
+      "sourceVersion": "Civitai model 207406, version 1.2"
     },
     {
       "id": "aksho-relay-agent",
