@@ -27,6 +27,7 @@ The Aksho Comfy installer scripts in this repository are MIT licensed (see [LICE
 | OpenPose ControlNet (Illustrious) | [windsingai](https://huggingface.co/windsingai/Illustrious-XL-openpose-test) | Apache-2.0 |
 | Depth ControlNet | [Eugeoter / noob-sdxl-controlnet-depth](https://huggingface.co/Eugeoter/noob-sdxl-controlnet-depth) (identity confirmed by sha256) | [Fair AI Public License 1.0-SD](https://freedevproject.org/faipl-1.0-sd/) (share-alike; this notice passes the license along) |
 | face_yolov9c / hand_yolov9c | [Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer), Ultralytics YOLO | Contested (HF card Apache-2.0 vs Ultralytics AGPL-3.0 claim) |
+| FacesV1 (furry face detector) | "FacesV1" v1.2 by Toad_boi ([Civitai model 207406](https://civitai.com/models/207406)), an Ultralytics YOLOv8 detector | Civitai permissions: no credit required; derivatives allowed; different license on re-share allowed; commercial use: Image, Rent, RentCivit; only selling the model itself is not allowed (Aksho's bundle is free). Credit given anyway |
 | 4x-AnimeSharp | [Kim2091](https://huggingface.co/Kim2091/AnimeSharp) | CC BY-NC-SA 4.0 |
 | comfyui-inpaint-nodes | [Acly](https://github.com/Acly/comfyui-inpaint-nodes) | GPL-3.0 |
 | big-lama | [Samsung AI / LaMa](https://github.com/advimman/lama), packaged by [Sanster](https://github.com/Sanster/models) | Apache-2.0 |
