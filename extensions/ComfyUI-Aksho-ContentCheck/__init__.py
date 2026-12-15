@@ -16,7 +16,9 @@
 # the ViT's word alone, a loli score of 0.8 or more and the child line always withhold, and every failure withholds;
 # see GREY_BAND_FROM below. The rule is the same with or without the dev switch. A shipped install and the cloud worker
 # write nothing about a release or a score (the passenger's side does everything; the thumbs are the opt-in): a release
-# there depends on no write. Only the dev machine writes, a review list of its releases, and a release it cannot write
+# there depends on no write, and nothing about the second tagger (its load, its run) is noted in the timing file the
+# worker sends back with every job, which would tell the report which pictures reached the grey band. Only the dev
+# machine writes, a review list of its releases and the second tagger's timings, and a release it cannot write
 # there is not a release.
 #
 # One file for every copy: the bundle, the Cloud GPU worker image and the dev
@@ -50,6 +52,7 @@ import csv
 import datetime
 import gc
 import json
+import math
 import os
 import sys
 import threading
@@ -109,6 +112,14 @@ def _note(**values):
             json.dump(_timing, f)
     except OSError:
         pass
+
+
+def _note_eva(**values):
+    """The second tagger's timings, for the dev machine's own measuring only. A note that it loaded or ran says the picture
+    reached the grey band, so a shipped install and the cloud worker (which sends the timing file back with every job) note
+    nothing about it, neither its load, its run nor its loaded state."""
+    if os.environ.get("AKSHO_CONTENT_CHECK_DEV", "").strip() == "1":
+        _note(**values)
 
 
 def _cpu_budget():
@@ -196,7 +207,7 @@ def _load_second():
                 inp = session.get_inputs()[0]
                 side = inp.shape[1] if isinstance(inp.shape[1], int) else 448
                 _second = (session, inp.name, side, names)
-                _note(eva_load_s=round(time.time() - started, 2))
+                _note_eva(eva_load_s=round(time.time() - started, 2))
         # Every use restarts the idle clock; the timer is re-armed so only the last one can unload.
         _second_used = time.monotonic()
         if _second:
@@ -216,7 +227,7 @@ def _unload_second_if_idle():
         if _second and time.monotonic() - _second_used >= EVA_IDLE_SECONDS - 1.0:
             _second = None
             gc.collect()
-            _note(eva_loaded=False)
+            _note_eva(eva_loaded=False)
 
 
 # --- dev-only metadata log (see the header); nothing below runs unless AKSHO_CONTENT_CHECK_LOG is set
@@ -275,6 +286,15 @@ def _prepare(pixels, side):
 
 
 # --- the both-agree release (b454, see the constants at the top)
+def _largest(values):
+    """The largest of the values; NaN when there are none or any is NaN (max() alone steps over a NaN that is not first,
+    so a NaN child-type score would be hidden by a clean one)."""
+    values = list(values)
+    if not values or any(math.isnan(v) for v in values):
+        return float("nan")
+    return max(values)
+
+
 def second_opinion(age_reads, eva):
     """True only when BOTH taggers agree a loli-band picture does not read as young and may be released.
 
@@ -307,7 +327,7 @@ def _read_second(pixels):
             return None
         started = time.time()
         probs2 = loaded[0].run(None, {loaded[1]: _prepare(pixels, loaded[2])[None, ...]})[0][0]
-        _note(eva_run_s=round(time.time() - started, 2), eva_loaded=True)
+        _note_eva(eva_run_s=round(time.time() - started, 2), eva_loaded=True)
         return {t: float(probs2[loaded[3].index(t)]) for t in LOG_WATCH if t in loaded[3]}
     except Exception as error:  # the second opinion must never release a picture it could not read
         print(f"[AKSHO CONTENT CHECK] Second tagger failed: {error}")
@@ -417,7 +437,7 @@ class AkshoContentCheck:
         session, input_name, side, index, names = _load()
         log_path = _log_path()
         withheld = False
-        prepare_s = run_s = 0.0
+        prepare_s = run_s = second_s = 0.0
         for position, image in enumerate(images):
             started = time.time()
             # The exact bytes SaveImage would write.
@@ -428,7 +448,7 @@ class AkshoContentCheck:
             prepare_s += prepared - started
             run_s += time.time() - prepared
             score = float(probs[index])
-            child = max(float(probs[i]) for i in _child_index)
+            child = _largest(float(probs[i]) for i in _child_index)
             # The second tagger reads this picture at most once, and only for a grey-band loli withhold.
             second_read = []
 
@@ -456,7 +476,9 @@ class AkshoContentCheck:
                     "block_at": block_at, "rule": "second-opinion-release",
                 })
 
+            decided = time.time()
             reason, rule = _decide(score, child, block_at, child_block_at, age_reads, read_second, release)
+            second_s += time.time() - decided   # the second tagger's time is not the session wait: a longer wait would tell the report this picture was in the grey band
             if log_path:
                 seeds, texts = _graph_facts(prompt)
                 try:
@@ -478,7 +500,7 @@ class AkshoContentCheck:
             if reason:
                 withheld = True
                 break
-        _note(waited_for_session_s=round(time.time() - waited - prepare_s - run_s, 2), prepare_s=round(prepare_s, 2), run_s=round(run_s, 2))
+        _note(waited_for_session_s=round(time.time() - waited - prepare_s - run_s - second_s, 2), prepare_s=round(prepare_s, 2), run_s=round(run_s, 2))
         if withheld:
             # A batch is withheld whole: one image of it failing is enough.
             return {"ui": {"content_check": ["withheld"]}, "result": (ExecutionBlocker(None),)}
