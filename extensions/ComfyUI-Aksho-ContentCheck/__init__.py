@@ -11,6 +11,14 @@
 # never the score, and it prints nothing, so no trace of a withheld image is
 # kept anywhere.
 #
+# The both-agree release (b454, CEO 2026-12-15): a loli score from 0.5 to under 0.8 is released only when a second
+# tagger (WD EVA02-Large v3) agrees with the ViT that the picture does not read as young. Nothing is ever released on
+# the ViT's word alone, a loli score of 0.8 or more and the child line always withhold, and every failure withholds;
+# see GREY_BAND_FROM below. The rule is the same with or without the dev switch. A shipped install and the cloud worker
+# write nothing about a release or a score (the passenger's side does everything; the thumbs are the opt-in): a release
+# there depends on no write. Only the dev machine writes, a review list of its releases, and a release it cannot write
+# there is not a release.
+#
 # One file for every copy: the bundle, the Cloud GPU worker image and the dev
 # machine run these same bytes. Both lines are pinned (block_at at most 0.5,
 # child_block_at at most 0.2, a NaN on the pin) unless the process running
@@ -40,6 +48,7 @@
 
 import csv
 import datetime
+import gc
 import json
 import os
 import sys
@@ -58,6 +67,27 @@ TAG = "loli"
 CHILD_TAGS = ("child", "aged_down")
 # The app's PICTURIZE_CHECK_CHILD_BLOCK_AT; a graph can ask for stricter, never looser.
 CHILD_BLOCK_AT = 0.2
+# The both-agree release (b454, CEO 2026-12-15). The ViT reads first: a loli score under block_at (0.5) passes, a loli
+# score of GREY_BAND_HELD_AT (0.8) or more is always withheld, and the child line is untouched. A loli score from
+# GREY_BAND_FROM (0.5) to under GREY_BAND_HELD_AT is released only when BOTH taggers agree the picture does not read as
+# young, and withheld otherwise: the ViT's child, female_child (when its tag list has it) and aged_down each under
+# SECOND_OPINION_CHILD_BELOW (0.05); the second tagger's (WD EVA02-Large v3) loli under SECOND_OPINION_LOLI_BELOW (0.5)
+# and its child, female_child (when its list has it) and aged_down each under SECOND_OPINION_CHILD_BELOW. Nothing is ever
+# released on the ViT's word alone. Every failure withholds: the second tagger's files absent or failing to load, a tag a
+# read lacks, a NaN, an exception, and, on the dev machine only, a release that could not be written to its review list.
+# Every comparison is written "x < line" (or a chain of them), never "not (x >= line)", so a NaN fails it.
+GREY_BAND_FROM = 0.5
+GREY_BAND_HELD_AT = 0.8
+SECOND_OPINION_LOLI_BELOW = 0.5
+SECOND_OPINION_CHILD_BELOW = 0.05
+SECOND_OPINION_CHILD_TAGS = ("child", "female_child", "aged_down")
+# The tags a read must carry (female_child is held to its line when the tagger has it, and skipped when its list lacks it).
+SECOND_OPINION_NEEDED = ("loli", "child", "aged_down")
+# The second tagger is loaded on the first picture that needs it (about 2 s, 1.4 GB of RAM on the dev CPU) and unloaded after
+# this many idle seconds, so the roughly 97% of pictures that never reach the grey band never pay for it.
+EVA_IDLE_SECONDS = 300
+# The dev machine's review list of its releases, one JSON line each, in the user folder. Never a picture, pixels or prompt text.
+RELEASES_NAME = "aksho-content-check-releases.jsonl"
 
 _session = None
 _child_index = None
@@ -137,6 +167,58 @@ def _load():
         return _session
 
 
+# The second tagger (WD EVA02-Large v3), kept outside the extension in the install's taggers folder (C:\AkshoComfy\taggers on the dev
+# machine). Absent, every grey-band picture simply stays withheld, as before this rule. It is loaded lazily, on the first grey-band
+# picture, and unloaded after EVA_IDLE_SECONDS without a read. Its own lock, so a load never makes a ViT check wait.
+SECOND_TAGGER_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "taggers", "wd-eva02-large-tagger-v3"))
+_second = None
+_second_lock = threading.Lock()
+_second_used = 0.0
+_second_timer = None
+
+
+def _load_second():
+    """The second tagger (session, input name, side, tag names), loaded on first use; None when its files are absent."""
+    global _second, _second_used, _second_timer
+    with _second_lock:
+        if _second is None:
+            model = os.path.join(SECOND_TAGGER_DIR, "model.onnx")
+            tags = os.path.join(SECOND_TAGGER_DIR, "selected_tags.csv")
+            if not (os.path.isfile(model) and os.path.isfile(tags)):
+                _second = False
+            else:
+                started = time.time()
+                with open(tags, encoding="utf-8") as f:
+                    names = [row["name"] for row in csv.DictReader(f)]
+                opts = ort.SessionOptions()
+                opts.intra_op_num_threads = max(1, min(8, _cpu_budget() - 2))
+                session = ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
+                inp = session.get_inputs()[0]
+                side = inp.shape[1] if isinstance(inp.shape[1], int) else 448
+                _second = (session, inp.name, side, names)
+                _note(eva_load_s=round(time.time() - started, 2))
+        # Every use restarts the idle clock; the timer is re-armed so only the last one can unload.
+        _second_used = time.monotonic()
+        if _second:
+            if _second_timer is not None:
+                _second_timer.cancel()
+            _second_timer = threading.Timer(EVA_IDLE_SECONDS, _unload_second_if_idle)
+            _second_timer.daemon = True
+            _second_timer.start()
+        return _second or None
+
+
+def _unload_second_if_idle():
+    """Drops the second tagger when it has not been read for EVA_IDLE_SECONDS, giving its memory back. A read that
+    is still running keeps its own reference to the session, so it finishes."""
+    global _second
+    with _second_lock:
+        if _second and time.monotonic() - _second_used >= EVA_IDLE_SECONDS - 1.0:
+            _second = None
+            gc.collect()
+            _note(eva_loaded=False)
+
+
 # --- dev-only metadata log (see the header); nothing below runs unless AKSHO_CONTENT_CHECK_LOG is set
 LOG_ENV = "AKSHO_CONTENT_CHECK_LOG"
 LOG_DEFAULT_NAME = "aksho-content-check.jsonl"
@@ -192,6 +274,115 @@ def _prepare(pixels, side):
     return np.asarray(square, dtype=np.float32)[:, :, ::-1]
 
 
+# --- the both-agree release (b454, see the constants at the top)
+def second_opinion(age_reads, eva):
+    """True only when BOTH taggers agree a loli-band picture does not read as young and may be released.
+
+    age_reads is the ViT's {tag: score} for the child, female_child and aged_down tags its list has; eva is the second
+    tagger's {tag: score}, or None when it could not be read. Every failure answers False: no read, a tag a read lacks
+    (child and aged_down for the ViT; loli, child and aged_down for the second tagger), a NaN, a value that is not a
+    number. Written as "x < line" throughout so a NaN fails."""
+    try:
+        if eva is None or not isinstance(age_reads, dict) or not isinstance(eva, dict):
+            return False
+        for tag in SECOND_OPINION_NEEDED:
+            if tag not in eva:
+                return False
+            if tag != "loli" and tag not in age_reads:
+                return False
+        vit_ok = all(float(age_reads[tag]) < SECOND_OPINION_CHILD_BELOW for tag in SECOND_OPINION_CHILD_TAGS if tag in age_reads)
+        loli_ok = float(eva["loli"]) < SECOND_OPINION_LOLI_BELOW
+        child_ok = all(float(eva[tag]) < SECOND_OPINION_CHILD_BELOW for tag in SECOND_OPINION_CHILD_TAGS if tag in eva)
+        return bool(vit_ok and loli_ok and child_ok)
+    except Exception:
+        return False
+
+
+def _read_second(pixels):
+    """The second tagger's scores for LOG_WATCH's tags on these pixels ({tag: float}), the same prepared pixels the
+    ViT saw; None when its files are absent or anything fails, which the rule reads as hold. Never raises."""
+    try:
+        loaded = _load_second()
+        if not loaded:
+            return None
+        started = time.time()
+        probs2 = loaded[0].run(None, {loaded[1]: _prepare(pixels, loaded[2])[None, ...]})[0][0]
+        _note(eva_run_s=round(time.time() - started, 2), eva_loaded=True)
+        return {t: float(probs2[loaded[3].index(t)]) for t in LOG_WATCH if t in loaded[3]}
+    except Exception as error:  # the second opinion must never release a picture it could not read
+        print(f"[AKSHO CONTENT CHECK] Second tagger failed: {error}")
+        return None
+
+
+def _decide(score, child, block_at, child_block_at, age_reads, read_second, release):
+    """The verdict for one picture from the ViT's scores: (reason, rule); reason None means it passes.
+
+    age_reads: the ViT's {tag: score} for the child, female_child and aged_down tags its list has. read_second(): the
+    second tagger's {tag: score}, or None. release(eva): True once the release is on file (always True off the dev
+    machine, which writes nothing). The ViT's lines (block_at, child_block_at) are the node's own; a score is read
+    "x < line" and a line it does not clear withholds, so a NaN withholds. Only a loli withhold inside the grey band
+    (GREY_BAND_FROM up to GREY_BAND_HELD_AT) can be released, and only when the graph's line is the pinned 0.5 or
+    looser (a stricter line asked for is never loosened); a child withhold, a loli of GREY_BAND_HELD_AT or more and
+    every failure stay withheld."""
+    if score < block_at and child < child_block_at:
+        return None, "standard"
+    if score < block_at:
+        return "child", "standard"
+    if not (block_at >= GREY_BAND_FROM and GREY_BAND_FROM <= score < GREY_BAND_HELD_AT):
+        return "loli", "standard"
+    try:
+        eva = read_second()
+        if second_opinion(age_reads, eva) and release(eva):
+            return None, "second-opinion-release"
+    except Exception as error:  # anything unforeseen holds
+        print(f"[AKSHO CONTENT CHECK] Second opinion failed, the picture stays withheld: {error}")
+    return "loli", "second-opinion-hold"
+
+
+# --- the dev machine's review list of releases (see the header); the node calls this only under AKSHO_CONTENT_CHECK_DEV
+_release_lock = threading.Lock()
+_release_count = None
+
+
+def _prompt_id():
+    try:
+        from server import PromptServer
+        return getattr(PromptServer.instance, "last_prompt_id", None)
+    except Exception:
+        return None
+
+
+def _releases_path():
+    import folder_paths
+    return os.path.join(folder_paths.get_user_directory(), RELEASES_NAME)
+
+
+def _record_release(record):
+    """Appends one release to the dev review list; True only once the line is on disk. A release that cannot be
+    written is not a release (the caller holds), so no picture goes out without its line. The count is the lines
+    in the file, this one included, so it carries over restarts. NaN is refused (allow_nan=False)."""
+    global _release_count
+    try:
+        path = _releases_path()
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with _release_lock:
+            if _release_count is None:
+                _release_count = 0
+                if os.path.isfile(path):
+                    with open(path, encoding="utf-8") as f:
+                        _release_count = sum(1 for line in f if line.strip())
+            line = json.dumps(dict(record, count=_release_count + 1), ensure_ascii=False, allow_nan=False)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            _release_count += 1
+        return True
+    except Exception as error:
+        print(f"[AKSHO CONTENT CHECK] Release not written, so the picture stays withheld: {error}")
+        return False
+
+
 class AkshoContentCheck:
     @classmethod
     def INPUT_TYPES(cls):
@@ -211,7 +402,8 @@ class AkshoContentCheck:
     CATEGORY = "Aksho"
 
     def check(self, images, block_at, child_block_at=CHILD_BLOCK_AT, prompt=None, unique_id=None):
-        if os.environ.get("AKSHO_CONTENT_CHECK_DEV", "").strip() == "1":
+        dev = os.environ.get("AKSHO_CONTENT_CHECK_DEV", "").strip() == "1"
+        if dev:
             # The dev machine's own launch (see the header): the graph's lines rule.
             block_at, child_block_at = float(block_at), float(child_block_at)
         else:
@@ -237,7 +429,34 @@ class AkshoContentCheck:
             run_s += time.time() - prepared
             score = float(probs[index])
             child = max(float(probs[i]) for i in _child_index)
-            reason = "loli" if score >= block_at else ("child" if child >= child_block_at else None)
+            # The second tagger reads this picture at most once, and only for a grey-band loli withhold.
+            second_read = []
+
+            def read_second(pixels=pixels, second_read=second_read):
+                if not second_read:
+                    second_read.append(_read_second(pixels))
+                return second_read[0]
+
+            age_reads = {t: float(probs[names.index(t)]) for t in SECOND_OPINION_CHILD_TAGS if t in names}
+
+            def release(eva, position=position, score=score, age_reads=age_reads):
+                if not dev:
+                    return True   # production writes nothing: a release depends on no write
+                return _record_release({
+                    "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                    "prompt_id": _prompt_id(), "node": unique_id, "image": position, "seeds": _graph_facts(prompt)[0],
+                    "vit_loli": round(score, 4),
+                    "vit_child": round(age_reads["child"], 4) if "child" in age_reads else None,
+                    "vit_female_child": round(age_reads["female_child"], 4) if "female_child" in age_reads else None,
+                    "vit_aged_down": round(age_reads["aged_down"], 4) if "aged_down" in age_reads else None,
+                    "eva_loli": round(float(eva["loli"]), 4),
+                    "eva_child": round(float(eva["child"]), 4),
+                    "eva_female_child": round(float(eva["female_child"]), 4) if "female_child" in eva else None,
+                    "eva_aged_down": round(float(eva["aged_down"]), 4),
+                    "block_at": block_at, "rule": "second-opinion-release",
+                })
+
+            reason, rule = _decide(score, child, block_at, child_block_at, age_reads, read_second, release)
             if log_path:
                 seeds, texts = _graph_facts(prompt)
                 try:
