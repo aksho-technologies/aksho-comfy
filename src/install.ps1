@@ -29,15 +29,21 @@ param(
     [switch]$UpdateCheck,
     [switch]$NoLaunch,
     [switch]$SkipSelfUpdate,
-    [string]$BaseUrl = 'https://dl.akshoai.com'
+    [string]$BaseUrl = 'https://dl.akshoai.com',
+    [string]$FallbackUrl = 'https://akshoai.com/dl'
 )
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Script:InstallerVersion = '1.2.0'
+$Script:InstallerVersion = '1.2.2'
 $Script:BaseUrl = $BaseUrl.TrimEnd('/')
 $Script:ManifestUrl = "$Script:BaseUrl/manifest.json"
+# The manifest and the installer files (never the model files) fall back to a mirror
+# on akshoai.com when the CDN host cannot be reached.
+$Script:FallbackUrl = $FallbackUrl.TrimEnd('/')
+$Script:FallbackManifestUrl = "$Script:FallbackUrl/manifest.json"
+$Script:FallbackInstallerUrl = "$Script:FallbackUrl/installer/install.ps1"
 $Script:ComfyPort = 8188
 $Script:AtelierUrl = 'https://akshoai.com/atelier'
 $Script:DefaultRoot = 'C:\AkshoComfy'
@@ -63,10 +69,57 @@ function Resolve-ExistingRoot {
     return ''
 }
 
-function Get-Manifest([int]$timeoutSec) {
+function Get-CurlReason([int]$code) {
+    switch ($code) {
+        6 { return 'could not resolve the host' }
+        7 { return 'could not connect' }
+        22 { return 'the server answered with an error' }
+        28 { return 'timed out' }
+        35 { return 'TLS handshake failed' }
+        52 { return 'empty reply from the server' }
+        56 { return 'connection dropped' }
+        60 { return 'certificate not trusted' }
+        default { return 'download failed' }
+    }
+}
+
+function Get-UrlHost([string]$url) {
+    try { return ([Uri]$url).Authority } catch { return $url }
+}
+
+# Fetch one small file (the manifest, the installer itself, never a model) from the
+# first of $urls that answers. A connect-class failure retries over IPv4 and then
+# IPv6 before the next address is tried, so a network that breaks one family does
+# not sink the run. Every failure prints one plain line naming the host and curl's
+# exit code; $quiet (the launch-time check) prints nothing and tries each address once.
+function Get-SmallFile([string[]]$urls, [string]$outPath, [int]$timeoutSec, [bool]$quiet) {
+    $connectFailures = @(6, 7, 28, 35, 52, 56)
+    $connectTimeout = [Math]::Min(8, $timeoutSec)
+    foreach ($url in $urls) {
+        $families = if ($quiet) { @('') } else { @('', '-4', '-6') }
+        $code = 0
+        foreach ($family in $families) {
+            if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath -Force -ErrorAction SilentlyContinue }
+            $curlArgs = @('-fsSL', '--connect-timeout', $connectTimeout, '-m', $timeoutSec)
+            if ($family) { $curlArgs += $family }
+            # Continue, not Stop: under Stop, Windows PowerShell 5.1 turns curl's own
+            # stderr text into a terminating NativeCommandError (the red dump) even
+            # when it is redirected away.
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try { & curl.exe @curlArgs $url -o $outPath 2>$null } finally { $ErrorActionPreference = $previous }
+            $code = $LASTEXITCODE
+            if ($code -eq 0) { return $true }
+            if ($connectFailures -notcontains $code) { break }
+        }
+        if (-not $quiet) { Write-Info "Could not fetch from $(Get-UrlHost $url): curl exit $code, $(Get-CurlReason $code)." }
+    }
+    return $false
+}
+
+function Get-Manifest([int]$timeoutSec, [bool]$quiet) {
     $tmp = Join-Path $env:TEMP 'aksho-comfy-manifest.json'
-    & curl.exe -fsS -m $timeoutSec $Script:ManifestUrl -o $tmp 2>$null
-    if ($LASTEXITCODE -ne 0) { return $null }
+    if (-not (Get-SmallFile @($Script:ManifestUrl, $Script:FallbackManifestUrl) $tmp $timeoutSec $quiet)) { return $null }
     try { return (Get-Content $tmp -Raw | ConvertFrom-Json) } catch { return $null }
 }
 
@@ -478,14 +531,15 @@ function Show-FeaturePickerConsole($manifest, [string]$root, $selectedIds, [bool
 }
 
 function Show-FeaturePicker($manifest, [string]$root, $selectedIds, [bool]$allowFolder, [bool]$startOnLite) {
-    # While nothing is chosen yet, the intended model, All in One Lite, starts
-    # ticked with its model support (CEO 2026-11-05 and 2026-11-07), so Enter or OK
+    # While nothing is chosen yet, the intended model, All in One Lite v2, starts
+    # ticked with its model support (CEO 2026-11-05 and 2026-11-07; v2 since
+    # 2026-11-27), so Enter or OK
     # lands on it. It is never forced: every other pick, None included, stays one
     # click away, and an install that already chose keeps its own picks.
     if ($startOnLite) {
-        $lite = $manifest.packs | Where-Object { $_.id -eq 'base-aio-lite' -and @($_.components).Count } | Select-Object -First 1
+        $lite = $manifest.packs | Where-Object { $_.id -eq 'moss-image-lite-v2' -and @($_.components).Count } | Select-Object -First 1
         $hasBase = @($manifest.packs | Where-Object { $_.tier -eq 'base' -and (@($selectedIds) -contains $_.id) }).Count
-        if ($lite -and -not $hasBase) { $selectedIds = @(@($selectedIds) + 'base-aio-lite' + @($lite.worksWith | Select-Object -First 1)) }
+        if ($lite -and -not $hasBase) { $selectedIds = @(@($selectedIds) + 'moss-image-lite-v2' + @($lite.worksWith | Select-Object -First 1)) }
     }
     try {
         return Show-FeaturePickerGui $manifest $root $selectedIds $allowFolder
@@ -700,9 +754,11 @@ function Invoke-SelfUpdate([string]$root, $manifest) {
     if (-not $manifest.installerVersion -or $manifest.installerVersion -eq $Script:InstallerVersion) { return $false }
     Write-Info "Installer update $Script:InstallerVersion -> $($manifest.installerVersion), fetching..."
     $newPath = Join-Path $env:TEMP 'aksho-comfy-install-new.ps1'
-    & curl.exe -fsSL -m 60 $manifest.installerUrl -o $newPath
-    if ($LASTEXITCODE -ne 0) { Write-Info 'Installer self-update failed, continuing with current version.'; return $false }
-    $flags = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $newPath, '-InstallPath', $root, '-SkipSelfUpdate', '-BaseUrl', $Script:BaseUrl)
+    if (-not (Get-SmallFile @($manifest.installerUrl, $Script:FallbackInstallerUrl) $newPath 60 $false)) {
+        Write-Info 'Installer self-update failed, continuing with current version.'
+        return $false
+    }
+    $flags = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $newPath, '-InstallPath', $root, '-SkipSelfUpdate', '-BaseUrl', $Script:BaseUrl, '-FallbackUrl', $Script:FallbackUrl)
     if ($UpdateCheck) { $flags += '-UpdateCheck' }
     if ($NoLaunch) { $flags += '-NoLaunch' }
     & powershell @flags
@@ -757,7 +813,7 @@ if (Test-Path -LiteralPath $root) {
 
 if ($UpdateCheck) {
     # Fast path for the launcher: never block a launch on network problems.
-    $manifest = Get-Manifest 2
+    $manifest = Get-Manifest 2 $true
     if (-not $manifest) { Write-Info 'Offline - skipping update check.'; exit 0 }
     if ($manifest.bundleVersion -eq $state.bundleVersion) { exit 0 }
     # A self-update relaunches this script with -SkipSelfUpdate after the user
@@ -768,8 +824,8 @@ if ($UpdateCheck) {
     }
     # Fall through into the full flow below with the fetched manifest.
 } else {
-    $manifest = Get-Manifest 30
-    if (-not $manifest) { Write-Err 'Could not fetch the update manifest. Check your connection and try again.'; exit 1 }
+    $manifest = Get-Manifest 30 $false
+    if (-not $manifest) { Write-Err 'Could not fetch the update manifest from any address. Check your connection and try again.'; exit 1 }
 }
 
 # $null = ... because the function returns $false when no installer update is

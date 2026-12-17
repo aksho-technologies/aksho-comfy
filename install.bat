@@ -8,6 +8,7 @@ rem The installer is idempotent: run it again anytime to update or repair.
 
 set "AKSHO_DL=https://dl.akshoai.com"
 set "PS1_URL=%AKSHO_DL%/installer/install.ps1"
+set "PS1_FALLBACK=https://akshoai.com/dl/installer/install.ps1"
 set "PS1_LOCAL=%TEMP%\aksho-comfy-install.ps1"
 
 echo.
@@ -24,8 +25,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
-curl.exe -fsSL -m 30 "%PS1_URL%" -o "%PS1_LOCAL%"
+curl.exe -fsSL --connect-timeout 8 -m 30 "%PS1_URL%" -o "%PS1_LOCAL%"
 if errorlevel 1 (
+    echo [AKSHO COMFY] Could not reach dl.akshoai.com, trying akshoai.com...
+    curl.exe -fsSL --connect-timeout 8 -m 30 "%PS1_FALLBACK%" -o "%PS1_LOCAL%"
+)
+if errorlevel 1 (
+    echo [AKSHO COMFY] Could not reach akshoai.com either.
     echo [AKSHO COMFY] Could not download the installer. Check your internet connection and try again.
     pause
     exit /b 1
