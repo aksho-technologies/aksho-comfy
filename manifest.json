@@ -1,5 +1,5 @@
 {
-  "bundleVersion": "2026.11.27-2",
+  "bundleVersion": "2026.12.17-1",
   "installerVersion": "1.2.2",
   "installerUrl": "https://dl.akshoai.com/installer/install.ps1",
   "minDiskSpaceGB": 15,
@@ -149,6 +149,19 @@
       ],
       "components": [
         "model-lora-moss-turbo"
+      ]
+    },
+    {
+      "id": "moss-change",
+      "label": "MOSS Change",
+      "description": "The edit LoRA for Change in Inpaint: say what to change in a painted area, on any MOSS model.",
+      "tier": "optional",
+      "worksWith": [
+        "moss",
+        "moss-lite"
+      ],
+      "components": [
+        "model-lora-moss-edit"
       ]
     },
     {
@@ -512,6 +525,14 @@
       "targetPath": "ComfyUI/models/loras/moss_image_sft_pose_control_lora.safetensors",
       "sha256": "2063c9bff0563d256cadf4bd02c185a2622aa2746ca60e1fc2daa40457d9c732",
       "sizeBytes": 290254336
+    },
+    {
+      "id": "model-lora-moss-edit",
+      "kind": "file",
+      "url": "https://dl.akshoai.com/models/moss-image/moss_image_sft_edit_hq_armv5_lora.safetensors",
+      "targetPath": "ComfyUI/models/loras/moss_image_sft_edit_hq_armv5_lora.safetensors",
+      "sha256": "1fbfae4eaaafc62c66a298e63e16fc5211566e1e3de1c58f83c35c6bc226c9f9",
+      "sizeBytes": 495514936
     },
     {
       "id": "model-moss-image-lite-v2",
