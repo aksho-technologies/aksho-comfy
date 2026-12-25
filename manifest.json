@@ -1,5 +1,5 @@
 {
-  "bundleVersion": "2026.12.17-1",
+  "bundleVersion": "2026.12.25-1",
   "installerVersion": "1.2.2",
   "installerUrl": "https://dl.akshoai.com/installer/install.ps1",
   "minDiskSpaceGB": 15,
@@ -303,10 +303,10 @@
     {
       "id": "aksho-relay-agent",
       "kind": "archive-extract",
-      "url": "https://dl.akshoai.com/agent/aksho-relay-agent.zip",
+      "url": "https://dl.akshoai.com/agent/aksho-relay-agent-2026-12-25.zip",
       "targetPath": ".",
-      "sha256": "c4722d74a8ba5c2886420b9fecc45cc8b025258e3b48fb320c368554e5dceffa",
-      "sizeBytes": 5022
+      "sha256": "6b74d3201c308218033a6664e5aa040c96214d8274fbeb1db78c08bc638d70c1",
+      "sizeBytes": 7437
     },
     {
       "id": "model-checkpoint-dreamhex-v5",
