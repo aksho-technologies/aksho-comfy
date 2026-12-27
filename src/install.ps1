@@ -36,7 +36,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Script:InstallerVersion = '1.2.2'
+$Script:InstallerVersion = '1.2.3'
 $Script:BaseUrl = $BaseUrl.TrimEnd('/')
 $Script:ManifestUrl = "$Script:BaseUrl/manifest.json"
 # The manifest and the installer files (never the model files) fall back to a mirror
@@ -722,6 +722,8 @@ cd /d "%~dp0"
 title Aksho ComfyUI
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0installer\install.ps1" -UpdateCheck
 echo [AKSHO COMFY] Starting ComfyUI on port 8188...
+rem ultralytics (the face detector's library) otherwise looks up DNS on start and posts an anonymous usage event to a third party on every picture.
+set "YOLO_OFFLINE=1"
 .\python_embeded\python.exe -s ComfyUI\main.py --port 8188 --enable-cors-header --enable-assets --enable-asset-hashing --disable-auto-launch --preview-method auto
 pause
 '@
