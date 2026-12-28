@@ -51,6 +51,7 @@
 import csv
 import datetime
 import gc
+import hashlib
 import json
 import math
 import os
@@ -86,6 +87,11 @@ SECOND_OPINION_CHILD_BELOW = 0.05
 SECOND_OPINION_CHILD_TAGS = ("child", "female_child", "aged_down")
 # The tags a read must carry (female_child is held to its line when the tagger has it, and skipped when its list lacks it).
 SECOND_OPINION_NEEDED = ("loli", "child", "aged_down")
+# The one model file that decides releases: the WD EVA02-Large v3 export (SmilingWolf/wd-eva02-large-tagger-v3, the Hugging Face file
+# the worker image and the installer fetch). Its size and sha256 are checked on every load, and a file that is not this one makes the
+# tagger count as absent for the process, so every grey-band picture stays withheld. A swapped, re-exported or damaged file never reads.
+SECOND_TAGGER_BYTES = 1260435999
+SECOND_TAGGER_SHA256 = "9e768793060c7939b277ccb382783e8670e8a042d29d77aa736be0c8cc898bfc"
 # The second tagger is loaded on the first picture that needs it (about 2 s, 1.4 GB of RAM on the dev CPU) and unloaded after
 # this many idle seconds, so the roughly 97% of pictures that never reach the grey band never pay for it.
 EVA_IDLE_SECONDS = 300
@@ -188,14 +194,34 @@ _second_used = 0.0
 _second_timer = None
 
 
+def _second_model_is_ours(model):
+    """True only when the file is the pinned model: the exact size, then the sha256 (read in 1 MiB pieces). Any failure
+    to read it is False."""
+    try:
+        if os.path.getsize(model) != SECOND_TAGGER_BYTES:
+            return False
+        digest = hashlib.sha256()
+        with open(model, "rb") as f:
+            for piece in iter(lambda: f.read(1 << 20), b""):
+                digest.update(piece)
+        return digest.hexdigest() == SECOND_TAGGER_SHA256
+    except Exception as error:
+        print(f"[AKSHO CONTENT CHECK] Second tagger file could not be checked: {error}")
+        return False
+
+
 def _load_second():
-    """The second tagger (session, input name, side, tag names), loaded on first use; None when its files are absent."""
+    """The second tagger (session, input name, side, tag names), loaded on first use; None when its files are absent or
+    the model is not the pinned file (then it stays absent until the process restarts)."""
     global _second, _second_used, _second_timer
     with _second_lock:
         if _second is None:
             model = os.path.join(SECOND_TAGGER_DIR, "model.onnx")
             tags = os.path.join(SECOND_TAGGER_DIR, "selected_tags.csv")
             if not (os.path.isfile(model) and os.path.isfile(tags)):
+                _second = False
+            elif not _second_model_is_ours(model):
+                print("[AKSHO CONTENT CHECK] Second tagger model is not the pinned file; every grey-band picture stays withheld")
                 _second = False
             else:
                 started = time.time()
