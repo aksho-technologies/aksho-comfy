@@ -1,6 +1,6 @@
 # Aksho Comfy
 
-One-click local image generation for [AkshoAI's Atelier](https://akshoai.com/atelier). Download one file, double-click it, pick the kind of pictures you want, and get a ready-to-use ComfyUI install with the checkpoint, the model support it runs on and the Atelier tools made for it.
+One-click local image generation for [AKSHOAI's Atelier](https://akshoai.com/atelier). Download one file, double-click it, pick the kind of pictures you want, and get a ready-to-use ComfyUI install with the checkpoint, the model support it runs on and the Atelier tools made for it.
 
 ## Requirements
 
