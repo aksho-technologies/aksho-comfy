@@ -11,7 +11,7 @@ One-click local image generation for [AKSHOAI's Atelier](https://akshoai.com/ate
 
 ## Install
 
-1. Download [`install.bat`](https://raw.githubusercontent.com/aksho-technologies/aksho-comfy/main/install.bat) (Right click, Save link as).
+1. Download [`install.bat`](https://raw.githubusercontent.com/tezcari/aksho-comfy/main/install.bat) (Right click, Save link as).
 2. Double-click it. Pick at least one base checkpoint, or **None** to bring your own, tick the tools you want, choose an install folder (default `C:\AkshoComfy`), and hit Install.
 3. Wait for the downloads to finish. ComfyUI starts automatically and your browser opens Atelier: choose the **Local** provider and connect.
 
